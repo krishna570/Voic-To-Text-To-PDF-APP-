@@ -1,0 +1,143 @@
+package com.example.myapplication;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class DatabaseHelper extends SQLiteOpenHelper {
+
+    private static final String DATABASE_NAME = "UserManager.db";
+    private static final int DATABASE_VERSION = 3;
+
+    private static final String TABLE_USERS = "users";
+    private static final String COLUMN_USER_ID = "user_id";
+    private static final String COLUMN_USER_NAME = "user_name";
+    private static final String COLUMN_USER_PASSWORD = "user_password";
+    private static final String COLUMN_IS_ADMIN = "is_admin";
+
+    private static final String TABLE_CONTENT = "user_content";
+    private static final String COLUMN_CONTENT_ID = "content_id";
+    private static final String COLUMN_USER_REF_ID = "user_ref_id";
+    private static final String COLUMN_TEXT = "text_content";
+    private static final String COLUMN_TIMESTAMP = "timestamp";
+
+    private static final String TABLE_LOGS = "login_logs";
+    private static final String COLUMN_LOG_ID = "log_id";
+    private static final String COLUMN_LOG_USER_ID = "log_user_id";
+    private static final String COLUMN_LOG_TIME = "login_time";
+
+    public DatabaseHelper(Context context) {
+        super(context, DATABASE_NAME, null, DATABASE_VERSION);
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE " + TABLE_USERS + "(" + COLUMN_USER_ID + " INTEGER PRIMARY KEY AUTOINCREMENT," + COLUMN_USER_NAME + " TEXT UNIQUE," + COLUMN_USER_PASSWORD + " TEXT," + COLUMN_IS_ADMIN + " INTEGER DEFAULT 0)");
+        db.execSQL("CREATE TABLE " + TABLE_CONTENT + "(" + COLUMN_CONTENT_ID + " INTEGER PRIMARY KEY AUTOINCREMENT," + COLUMN_USER_REF_ID + " INTEGER," + COLUMN_TEXT + " TEXT," + COLUMN_TIMESTAMP + " DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(" + COLUMN_USER_REF_ID + ") REFERENCES " + TABLE_USERS + "(" + COLUMN_USER_ID + "))");
+        db.execSQL("CREATE TABLE " + TABLE_LOGS + "(" + COLUMN_LOG_ID + " INTEGER PRIMARY KEY AUTOINCREMENT," + COLUMN_LOG_USER_ID + " INTEGER," + COLUMN_LOG_TIME + " DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(" + COLUMN_LOG_USER_ID + ") REFERENCES " + TABLE_USERS + "(" + COLUMN_USER_ID + "))");
+
+        ContentValues values = new ContentValues();
+        values.put(COLUMN_USER_NAME, "admin");
+        values.put(COLUMN_USER_PASSWORD, "admin");
+        values.put(COLUMN_IS_ADMIN, 1);
+        db.insert(TABLE_USERS, null, values);
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 3) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_LOGS + "(" + COLUMN_LOG_ID + " INTEGER PRIMARY KEY AUTOINCREMENT," + COLUMN_LOG_USER_ID + " INTEGER," + COLUMN_LOG_TIME + " DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(" + COLUMN_LOG_USER_ID + ") REFERENCES " + TABLE_USERS + "(" + COLUMN_USER_ID + "))");
+        }
+    }
+
+    public void addUser(String username, String password) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put(COLUMN_USER_NAME, username);
+        values.put(COLUMN_USER_PASSWORD, password);
+        db.insert(TABLE_USERS, null, values);
+    }
+
+    public int getUserId(String username, String password) {
+        SQLiteDatabase db = this.getReadableDatabase();
+        Cursor cursor = db.query(TABLE_USERS, new String[]{COLUMN_USER_ID}, COLUMN_USER_NAME + "=? AND " + COLUMN_USER_PASSWORD + "=?", new String[]{username, password}, null, null, null);
+        if (cursor != null && cursor.moveToFirst()) {
+            int id = cursor.getInt(0);
+            cursor.close();
+            return id;
+        }
+        return -1;
+    }
+
+    public void recordLogin(int userId) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put(COLUMN_LOG_USER_ID, userId);
+        db.insert(TABLE_LOGS, null, values);
+    }
+
+    public List<String> getAllContentLogs() {
+        List<String> logs = new ArrayList<>();
+        SQLiteDatabase db = this.getReadableDatabase();
+        String query = "SELECT u." + COLUMN_USER_NAME + ", c." + COLUMN_TEXT + ", c." + COLUMN_TIMESTAMP + 
+                       " FROM " + TABLE_CONTENT + " c " +
+                       "JOIN " + TABLE_USERS + " u ON c." + COLUMN_USER_REF_ID + "=u." + COLUMN_USER_ID + 
+                       " ORDER BY c." + COLUMN_TIMESTAMP + " DESC";
+        Cursor cursor = db.rawQuery(query, null);
+        if (cursor.moveToFirst()) {
+            do {
+                logs.add("[" + cursor.getString(2) + "] " + cursor.getString(0) + ": " + cursor.getString(1));
+            } while (cursor.moveToNext());
+        }
+        cursor.close();
+        return logs;
+    }
+
+    public boolean updatePassword(String username, String newPassword) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put(COLUMN_USER_PASSWORD, newPassword);
+        return db.update(TABLE_USERS, values, COLUMN_USER_NAME + "=?", new String[]{username}) > 0;
+    }
+
+    public boolean isAdmin(String username) {
+        SQLiteDatabase db = this.getReadableDatabase();
+        Cursor cursor = db.query(TABLE_USERS, new String[]{COLUMN_IS_ADMIN}, COLUMN_USER_NAME + "=?", new String[]{username}, null, null, null);
+        boolean isAdmin = false;
+        if (cursor.moveToFirst()) { isAdmin = cursor.getInt(0) == 1; }
+        cursor.close();
+        return isAdmin;
+    }
+
+    public void addContent(int userId, String text) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put(COLUMN_USER_REF_ID, userId);
+        values.put(COLUMN_TEXT, text);
+        db.insert(TABLE_CONTENT, null, values);
+    }
+
+    public List<String> getAllUsers() {
+        List<String> userList = new ArrayList<>();
+        SQLiteDatabase db = this.getReadableDatabase();
+        Cursor cursor = db.query(TABLE_USERS, new String[]{COLUMN_USER_NAME}, null, null, null, null, null);
+        if (cursor.moveToFirst()) { do { userList.add(cursor.getString(0)); } while (cursor.moveToNext()); }
+        cursor.close();
+        return userList;
+    }
+
+    public List<String> getUserRecords(String username) {
+        List<String> records = new ArrayList<>();
+        SQLiteDatabase db = this.getReadableDatabase();
+        String query = "SELECT " + COLUMN_TEXT + " FROM " + TABLE_CONTENT + " INNER JOIN " + TABLE_USERS + " ON " + COLUMN_USER_REF_ID + "=" + COLUMN_USER_ID + " WHERE " + COLUMN_USER_NAME + "=?";
+        Cursor cursor = db.rawQuery(query, new String[]{username});
+        if (cursor.moveToFirst()) { do { records.add(cursor.getString(0)); } while (cursor.moveToNext()); }
+        cursor.close();
+        return records;
+    }
+}
